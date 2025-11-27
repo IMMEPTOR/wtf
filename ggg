@@ -1,0 +1,382 @@
+<?php
+require($_SERVER["DOCUMENT_ROOT"]."/bitrix/header.php");
+$APPLICATION->SetTitle("Игра");
+
+// --- ЛОГИКА ДЛЯ КАРТИНОК ---
+
+// 1. Путь к скинам (на доске)
+$skinsProp = $APPLICATION->GetProperty("skins_path");
+// Если в админке пусто, используем папку images/ (стандартную)
+$skinsFolder = !empty($skinsProp) ? rtrim($skinsProp, '/') . '/' : 'images/';
+
+// 2. Путь к UI иконкам (съеденные фигуры)
+$uiProp = $APPLICATION->GetProperty("ui_path");
+// Если пусто, берем ту же папку, что и для скинов, или дефолтную
+$uiFolder = !empty($uiProp) ? rtrim($uiProp, '/') . '/' : 'images/';
+
+// Функция для генерации JSON объекта фигур
+function generatePiecesJson($folder, $isDefault = false) {
+    if ($isDefault) {
+        // Если это дефолтные настройки (как у вас было изначально - разные имена файлов)
+        // Я оставил вашу старую логику на случай, если свойства не заданы
+        return "{
+            w: { r: '{$folder}bullG.png', n: '{$folder}monkeyG.png', b: '{$folder}mortisG.png', q: '{$folder}kadzeG.png', k: '{$folder}frankG.png', p: '{$folder}kitG.png' },
+            b: { r: '{$folder}bullS.png', n: '{$folder}monkeyS.png', b: '{$folder}mortisS.png', q: '{$folder}kadzeS.png', k: '{$folder}frankS.png', p: '{$folder}kitS.png' }
+        }";
+    } else {
+        // Если задана папка через админку - используем СТАНДАРТНЫЕ имена (w_r.png, b_k.png и т.д.)
+        return "{
+            w: { r: '{$folder}w_r.png', n: '{$folder}w_n.png', b: '{$folder}w_b.png', q: '{$folder}w_q.png', k: '{$folder}w_k.png', p: '{$folder}w_p.png' },
+            b: { r: '{$folder}b_r.png', n: '{$folder}b_n.png', b: '{$folder}b_b.png', q: '{$folder}b_q.png', k: '{$folder}b_k.png', p: '{$folder}b_p.png' }
+        }";
+    }
+}
+
+// Генерируем конфиги для JS
+// Если свойство заполнено — true (стандартные имена), если нет — false (ваши старые имена)
+$jsBoardPieces = generatePiecesJson($skinsFolder, empty($skinsProp));
+
+// Для UI фигур (съеденных) логика такая же.
+// ВАЖНО: Если вы хотите использовать старые имена для "RealPieces", оставьте false во втором аргументе.
+// Но лучше переименовать файлы и использовать true.
+$jsRealPieces  = generatePiecesJson($uiFolder, empty($uiProp)); 
+?>
+
+<main>
+    <div class="container-chess-desk">
+        <div class="container-marks-desk">
+             <?php foreach(['a','b','c','d','e','f','g','h'] as $char): ?>
+                <div class="block-mark-desk"><p class="element-mark-desk"><?= $char ?></p></div>
+             <?php endforeach; ?>
+        </div>
+        <div class="container-marks-horizontal-and-desk">
+            <div class="container-marks-desk marks-horizontal">
+                <?php for($i=1; $i<=8; $i++): ?>
+                    <div class="block-mark-desk"><p class="element-mark-desk"><?= $i ?></p></div>
+                <?php endfor; ?>
+            </div>
+            <div class="block-chess-desk">
+                <?php for($i=1; $i<=64; $i++): ?>
+                    <div class="square square_<?= $i ?>"></div>
+                <?php endfor; ?>
+            </div>
+            <div class="container-marks-desk marks-horizontal">
+                <?php for($i=1; $i<=8; $i++): ?>
+                    <div class="block-mark-desk"><p class="element-mark-desk"><?= $i ?></p></div>
+                <?php endfor; ?>
+            </div>
+        </div>
+        <div class="container-marks-desk">
+            <?php foreach(['a','b','c','d','e','f','g','h'] as $char): ?>
+                <div class="block-mark-desk"><p class="element-mark-desk"><?= $char ?></p></div>
+            <?php endforeach; ?>
+        </div>
+    </div>
+
+    <div class="container-information-player-and-game">
+        <div class="container-figure"></div>
+
+        <div class="container-players-information">
+            <div class="block-player block-player-gold">
+                <?php $APPLICATION->IncludeComponent(
+                    "bitrix:main.include",
+                    "",
+                    Array(
+                        "AREA_FILE_SHOW" => "page",
+                        "AREA_FILE_SUFFIX" => "nick_gold", // Создаст файл game_nick_gold.php
+                        "EDIT_TEMPLATE" => ""
+                    )
+                ); ?>
+            </div>
+
+            <div class="container-versus-text">
+                <div class="block-versus-text block-versus-v"><p>V</p></div>
+                <div class="block-versus-text block-versus-s"><p>s</p></div>
+            </div>
+
+            <div class="block-player block-player-silver">
+                <?php $APPLICATION->IncludeComponent(
+                    "bitrix:main.include",
+                    "",
+                    Array(
+                        "AREA_FILE_SHOW" => "page",
+                        "AREA_FILE_SUFFIX" => "nick_silver", // Создаст файл game_nick_silver.php
+                        "EDIT_TEMPLATE" => ""
+                    )
+                ); ?>
+            </div>
+        </div>
+
+        <div class="container-figure block-figures-gold"></div>
+    </div>
+</main>
+
+<div id="game-modal" class="modal-overlay" style="opacity: 0;">
+    <div class="modal-window">
+        <div class="container-info-modal-game-outro">
+            <div id="give-up-block-emoji" class="block-emojies-modal-outro" style="display: none">
+                <img class="element-emoji-outro-game" src="images/clown-emoji.webp" alt="">
+            </div>
+            <div id="lose-block-emoji" class="block-emojies-modal-outro" style="display: none">
+                <img style="width: 80px" class="element-emoji-outro-game" src="images/dislike-emoji.webp" alt="">
+                <img class="element-emoji-outro-game" src="images/plaki.webp" alt="">
+                <img class="element-emoji-outro-game" src="images/megadislike.webp" alt="">
+            </div>
+            <div id="win-block-emoji" class="block-emojies-modal-outro" style="display: none">
+                <img class="element-emoji-outro-game" src="images/like_emoji.webp" alt="">
+            </div>
+            <div id="pat-block-emoji" class="block-emojies-modal-outro" style="display: none">
+                <img class="element-emoji-outro-game" src="images/stopsir.webp" alt="">
+                <img class="element-emoji-outro-game" src="images/giveup-emoji.webp" alt="">
+            </div>
+            <div>
+                <p id="modal-message"></p>
+            </div>
+        </div>
+        <div class="container-action-btn-game-outro">
+            <div class="block-btn-action-game-outro">
+                <button onclick="location.reload()" class="btn-action-game-outro">
+                    <span class="element-icon-in-btn-action-outro"><img src="images/restartIcon.png" alt="" class="element-icon-btn-action-outro-game"></span>
+                    <p class="element-text-btn-action-outro">Заново</p>
+                </button>
+            </div>
+            <div class="block-btn-action-game-outro">
+                <button onclick="location.href='index.html'" class="btn-action-game-outro">
+                    <span class="element-icon-in-btn-action-outro"><img src="images/menuIcon.png" alt="" class="element-icon-btn-action-outro-game"></span>
+                    <p class="element-text-btn-action-outro">Меню</p>
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script>
+    const urlParams = new URLSearchParams(window.location.search);
+    const playerColor = urlParams.get('side') === 'b' ? 'b' : 'w';
+    const botColor = playerColor === 'b' ? 'w' : 'b';
+    const game = new Chess();
+
+    // --- ПОДСТАВЛЯЕМ PHP ПЕРЕМЕННЫЕ В JS ---
+    const boardPieces = <?= $jsBoardPieces ?>;
+    const realPieces = <?= $jsRealPieces ?>;
+
+    const squares = document.querySelectorAll('.block-chess-desk .square');
+    // Исправил селекторы контейнеров, чтобы скрипт их точно нашел
+    const silverCapturedContainer = document.querySelector('.container-figure:not(.block-figures-gold)');
+    const goldCapturedContainer = document.querySelector('.block-figures-gold');
+
+    let selectedSquare = null;
+
+    // --- ВЕСА (AI) ---
+    const weights = { p: 10, n: 30, b: 30, r: 50, q: 90, k: 900 };
+    const pst = {
+        p: [ [0, 0, 0, 0, 0, 0, 0, 0], [5, 5, 5, 5, 5, 5, 5, 5], [1, 1, 2, 3, 3, 2, 1, 1], [0.5, 0.5, 1, 2.5, 2.5, 1, 0.5, 0.5], [0, 0, 0, 2, 2, 0, 0, 0], [0.5, -0.5, -1, 0, 0, -1, -0.5, 0.5], [0.5, 1, 1, -2, -2, 1, 1, 0.5], [0, 0, 0, 0, 0, 0, 0, 0] ],
+        n: [ [-5, -4, -3, -3, -3, -3, -4, -5], [-4, -2, 0, 0, 0, 0, -2, -4], [-3, 0, 1, 1.5, 1.5, 1, 0, -3], [-3, 0.5, 1.5, 2, 2, 1.5, 0.5, -3], [-3, 0, 1.5, 2, 2, 1.5, 0, -3], [-3, 0.5, 1, 1.5, 1.5, 1, 0.5, -3], [-4, -2, 0, 0.5, 0.5, 0, -2, -4], [-5, -4, -3, -3, -3, -3, -4, -5] ],
+        b: [ [-2, -1, -1, -1, -1, -1, -1, -2], [-1, 0, 0, 0, 0, 0, 0, -1], [-1, 0, 0.5, 1, 1, 0.5, 0, -1], [-1, 0.5, 0.5, 1, 1, 0.5, 0.5, -1], [-1, 0, 1, 1, 1, 1, 0, -1], [-1, 1, 1, 1, 1, 1, 1, -1], [-1, 0.5, 0, 0, 0, 0, 0.5, -1], [-2, -1, -1, -1, -1, -1, -1, -2] ],
+        r: [ [0, 0, 0, 0, 0, 0, 0, 0], [0.5, 1, 1, 1, 1, 1, 1, 0.5], [-0.5, 0, 0, 0, 0, 0, 0, -0.5], [-0.5, 0, 0, 0, 0, 0, 0, -0.5], [-0.5, 0, 0, 0, 0, 0, 0, -0.5], [-0.5, 0, 0, 0, 0, 0, 0, -0.5], [-0.5, 0, 0, 0, 0, 0, 0, -0.5], [0, 0, 0, 0.5, 0.5, 0, 0, 0] ],
+        q: [ [-2, -1, -1, -0.5, -0.5, -1, -1, -2], [-1, 0, 0, 0, 0, 0, 0, -1], [-1, 0, 0.5, 0.5, 0.5, 0.5, 0, -1], [-0.5, 0, 0.5, 0.5, 0.5, 0.5, 0, -0.5], [0, 0, 0.5, 0.5, 0.5, 0.5, 0, -0.5], [-1, 0.5, 0.5, 0.5, 0.5, 0.5, 0, -1], [-1, 0, 0.5, 0, 0, 0, 0, -1], [-2, -1, -1, -0.5, -0.5, -1, -1, -2] ],
+        k: [ [-3, -4, -4, -5, -5, -4, -4, -3], [-3, -4, -4, -5, -5, -4, -4, -3], [-3, -4, -4, -5, -5, -4, -4, -3], [-3, -4, -4, -5, -5, -4, -4, -3], [-2, -3, -3, -4, -4, -3, -3, -2], [-1, -2, -2, -2, -2, -2, -2, -1], [2, 2, 0, 0, 0, 0, 2, 2], [2, 3, 1, 0, 0, 1, 3, 2] ]
+    };
+
+    function getCoords(index) {
+        const row = Math.floor(index / 8);
+        const col = index % 8;
+        return ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'][col] + (8 - row);
+    }
+    function getIndexFromCoords(coords) {
+        const col = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'].indexOf(coords[0]);
+        const row = 8 - parseInt(coords[1]);
+        return row * 8 + col;
+    }
+    function showModal(params) {
+        const modal = document.getElementById('game-modal');
+        const text = document.getElementById('modal-message');
+        document.querySelectorAll('.block-emojies-modal-outro').forEach(el => el.style.display = 'none');
+        const idMap = {0: 'give-up-block-emoji', 1: 'lose-block-emoji', 2: 'win-block-emoji', 3: 'pat-block-emoji'};
+        if(idMap[params.status]) document.getElementById(idMap[params.status]).style.display = 'inline-block';
+        text.innerText = params.message;
+        modal.style.opacity = '1';
+        modal.style.zIndex = '1000';
+    }
+    function checkGameOver() {
+        if (!game.game_over()) return false;
+        let msg = '', status = 1;
+        if (game.in_checkmate()) {
+            const loser = game.turn();
+            if (loser === playerColor) { msg = 'Мат! Вы проиграли.'; status = 1; }
+            else { msg = 'Мат! Вы победили!'; status = 2; }
+        } else if (game.in_draw() || game.in_stalemate()) {
+            msg = 'Ничья!'; status = 3;
+        }
+        showModal({message: msg, status: status});
+        return true;
+    }
+
+    function updateCapturedPieces() {
+        if (silverCapturedContainer) silverCapturedContainer.innerHTML = '';
+        if (goldCapturedContainer) goldCapturedContainer.innerHTML = '';
+        const history = game.history({ verbose: true });
+        const whiteTrophies = [];
+        const blackTrophies = [];
+
+        history.forEach(move => {
+            if (move.captured) {
+                const capturedColor = move.color === 'w' ? 'b' : 'w';
+                const capturedType = move.captured;
+                const div = document.createElement('div');
+                const img = document.createElement('img');
+                
+                // Используем динамический массив realPieces
+                img.src = realPieces[capturedColor][capturedType];
+                img.className = 'figure captured-piece';
+                div.appendChild(img);
+
+                if (move.color === 'w') whiteTrophies.push(div);
+                else blackTrophies.push(div);
+            }
+        });
+
+        if (goldCapturedContainer) whiteTrophies.forEach(div => silverCapturedContainer.appendChild(div));
+        if (silverCapturedContainer) blackTrophies.forEach(div => goldCapturedContainer.appendChild(div));
+    }
+
+    function removeHints() {
+        document.querySelectorAll('.hint-move').forEach(el => el.remove());
+        document.querySelectorAll('.hint-attack').forEach(el => el.classList.remove('hint-attack'));
+    }
+    function showMoves(squareCoords) {
+        const moves = game.moves({ square: squareCoords, verbose: true });
+        moves.forEach(move => {
+            const targetSquare = squares[getIndexFromCoords(move.to)];
+            if (move.flags.includes('c') || move.flags.includes('e')) {
+                targetSquare.classList.add('hint-attack');
+            } else {
+                const hint = document.createElement('div');
+                hint.className = 'hint-move';
+                targetSquare.appendChild(hint);
+            }
+        });
+    }
+
+    function drawBoard() {
+        squares.forEach(sq => {
+            sq.innerHTML = '';
+            sq.className = 'square';
+        });
+        const board = game.board();
+        for (let i = 0; i < 8; i++) {
+            for (let j = 0; j < 8; j++) {
+                const piece = board[i][j];
+                if (piece) {
+                    const idx = i * 8 + j;
+                    const img = document.createElement('img');
+                    
+                    // Используем динамический массив boardPieces
+                    img.src = boardPieces[piece.color][piece.type];
+                    img.className = 'figure-on-board';
+                    squares[idx].appendChild(img);
+
+                    if (piece.type === 'k' && game.in_check() && game.turn() === piece.color) {
+                        squares[idx].classList.add('check-highlight');
+                    }
+                }
+            }
+        }
+        const history = game.history({ verbose: true });
+        if (history.length > 0) {
+            const lastMove = history[history.length - 1];
+            squares[getIndexFromCoords(lastMove.from)].classList.add('last-move');
+            squares[getIndexFromCoords(lastMove.to)].classList.add('last-move');
+        }
+        updateCapturedPieces();
+        checkGameOver();
+    }
+
+    function evaluateBoard(board) {
+        let totalEvaluation = 0;
+        for (let i = 0; i < 8; i++) {
+            for (let j = 0; j < 8; j++) {
+                const piece = board[i][j];
+                if (piece) {
+                    const value = weights[piece.type];
+                    const posValue = piece.color === 'w' ? pst[piece.type][i][j] : pst[piece.type][7 - i][j];
+                    if (piece.color === 'w') totalEvaluation += (value + posValue);
+                    else totalEvaluation -= (value + posValue);
+                }
+            }
+        }
+        return totalEvaluation;
+    }
+
+    function makeComputerMove() {
+        if (game.game_over()) return;
+        window.setTimeout(() => {
+            const moves = game.moves();
+            if (moves.length === 0) return;
+            let bestMove = null;
+            let bestValue = botColor === 'w' ? -Infinity : Infinity;
+            for (let i = 0; i < moves.length; i++) {
+                const moveSan = moves[i];
+                game.move(moveSan);
+                const boardValue = evaluateBoard(game.board());
+                game.undo();
+                if (botColor === 'w') {
+                    if (boardValue > bestValue) { bestValue = boardValue; bestMove = moveSan; }
+                } else {
+                    if (boardValue < bestValue) { bestValue = boardValue; bestMove = moveSan; }
+                }
+            }
+            if (!bestMove) bestMove = moves[Math.floor(Math.random() * moves.length)];
+            game.move(bestMove);
+            drawBoard();
+        }, 200);
+    }
+
+    function handleSquareClick(e) {
+        if (game.game_over() || game.turn() !== playerColor) return;
+        const index = Array.from(squares).indexOf(e.currentTarget);
+        const clickedCoords = getCoords(index);
+        if (!selectedSquare) {
+            const piece = game.get(clickedCoords);
+            if (piece && piece.color === playerColor) {
+                selectedSquare = { el: e.currentTarget, index: index, coords: clickedCoords };
+                e.currentTarget.classList.add('selected-cell');
+                showMoves(clickedCoords);
+            }
+            return;
+        }
+        if (selectedSquare.index === index) {
+            selectedSquare.el.classList.remove('selected-cell');
+            selectedSquare = null;
+            removeHints();
+            return;
+        }
+        const move = game.move({ from: selectedSquare.coords, to: clickedCoords, promotion: 'q' });
+        if (move === null) {
+            removeHints();
+            selectedSquare.el.classList.remove('selected-cell');
+            selectedSquare = null;
+            const piece = game.get(clickedCoords);
+            if (piece && piece.color === playerColor) {
+                selectedSquare = { el: e.currentTarget, index: index, coords: clickedCoords };
+                e.currentTarget.classList.add('selected-cell');
+                showMoves(clickedCoords);
+            }
+        } else {
+            removeHints();
+            selectedSquare.el.classList.remove('selected-cell');
+            selectedSquare = null;
+            drawBoard();
+            makeComputerMove();
+        }
+    }
+
+    if(silverCapturedContainer) silverCapturedContainer.innerHTML = '';
+    if(goldCapturedContainer) goldCapturedContainer.innerHTML = '';
+    squares.forEach(s => s.addEventListener('click', handleSquareClick));
+    drawBoard();
+    if (playerColor === 'b') makeComputerMove();
+</script>
+
+<?php require($_SERVER["DOCUMENT_ROOT"]."/bitrix/footer.php"); ?>
